@@ -366,6 +366,43 @@ def _compatible(inv, row):
     return True
 
 
+def _number_gaps(invoices):
+    """Yield the first invoice after a gap and up to five examples per prefix."""
+    groups = defaultdict(dict)
+    for inv in invoices:
+        number = inv["number"]
+        prefix = number.rstrip("0123456789")
+        digits = number[len(prefix):]
+        if not digits:
+            continue
+        try:
+            value = int(digits)
+        except ValueError:
+            # A suffix longer than Python's integer conversion limit.
+            continue
+        groups[prefix.lower()].setdefault(value, (inv, prefix, len(digits)))
+
+    for group in groups.values():
+        if len(group) < 3:
+            continue
+        numbers = sorted(group)
+        examples = []
+        for left, right in zip(numbers, numbers[1:]):
+            if right == left + 1:
+                continue
+            if not examples:
+                after = group[right][0]
+            _, prefix, width = group[left]
+            # Do not expand a large gap to list a handful of examples.
+            stop = min(right, left + 1 + (5 - len(examples)))
+            examples.extend(prefix + str(n).zfill(width)
+                            for n in range(left + 1, stop))
+            if len(examples) == 5:
+                break
+        if examples:
+            yield after, examples
+
+
 def audit(rows, opts=None):
     """rows: list of dicts keyed by canonical field, with _row.
 
@@ -996,6 +1033,15 @@ def audit(rows, opts=None):
                     "when paying, usually their purchase "
                     "order. Fill it in Xero so payments "
                     "match first time.")
+
+    for inv, examples in _number_gaps(invoices):
+        add("warning", "invoice_number_gap", inv["first_row"],
+            inv["number"],
+            "Gap in invoice numbering. Missing examples: "
+            + ", ".join(examples),
+            "Check the export filters and numbering sequence "
+            "in Xero. A gap alone does not mean an invoice "
+            "was deleted.")
 
     findings.sort(key=lambda f: (f.row, f.severity, f.code))
     return findings

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+* Warn once per invoice prefix about gaps between numeric
+  suffixes (`invoice_number_gap`). Require at least three
+  distinct numbers and show up to five missing examples.
+  The bundled sample now has 13 errors and 13 warnings,
+  with health still 30/100 as of 2026-12-19. The clean and
+  warnings-only reports are unchanged.
+
 ## 1.0.0 - 2026-12-19
 
 Initial release.

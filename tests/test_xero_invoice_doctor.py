@@ -698,6 +698,65 @@ class TestIdentityAndGrouping(unittest.TestCase):
         self.assertIn("unknown_invoice_type", codes(findings))
 
 
+class TestInvoiceNumberGaps(unittest.TestCase):
+    def audit_numbers(self, *numbers):
+        _, findings, _ = audit_rows(
+            [base_row(InvoiceNumber=n) for n in numbers])
+        return findings
+
+    def test_gap_warns_once_and_names_missing_number(self):
+        findings = self.audit_numbers("INV-1001", "INV-1002",
+                                      "INV-1004")
+        self.assertEqual(codes(findings), ["invoice_number_gap"])
+        self.assertEqual(findings[0].severity, "warning")
+        self.assertIn("INV-1003", findings[0].message)
+
+    def test_consecutive_numbers_in_any_order_are_clean(self):
+        findings = self.audit_numbers("INV-11", "INV-9", "INV-10")
+        self.assertEqual(findings, [])
+
+    def test_prefixes_do_not_fill_each_others_gaps(self):
+        findings = self.audit_numbers(
+            "INV-101", "WEB-101", "WEB-102",
+            "INV-103", "INV-104", "WEB-104")
+        self.assertEqual(codes(findings), ["invoice_number_gap"] * 2)
+        matches = [("INV-102" in f.message, "WEB-103" in f.message)
+                   for f in findings]
+        self.assertCountEqual(matches, [(True, False), (False, True)])
+
+    def test_fewer_than_three_invoices_per_prefix_are_skipped(self):
+        findings = self.audit_numbers(
+            "INV-1001", "INV-1004", "WEB-1001", "WEB-1005")
+        self.assertEqual(findings, [])
+
+    def test_repeated_rows_do_not_reach_three_invoices(self):
+        findings = self.audit_numbers("INV-1001", "INV-1001",
+                                      "INV-1004")
+        self.assertNotIn("invoice_number_gap", codes(findings))
+
+    def test_zero_and_leading_zeroes(self):
+        findings = self.audit_numbers("INV-0000", "INV-0002",
+                                      "INV-0003")
+        self.assertEqual(codes(findings), ["invoice_number_gap"])
+        self.assertIn("INV-0001", findings[0].message)
+
+    def test_multiple_gaps_share_one_warning_per_prefix(self):
+        findings = self.audit_numbers("INV-007", "inv-003",
+                                      "INV-001", "INV-005")
+        self.assertEqual(codes(findings), ["invoice_number_gap"])
+        for example in ("INV-002", "INV-004", "INV-006"):
+            self.assertIn(example, findings[0].message.upper())
+
+    def test_large_jump_caps_examples(self):
+        findings = self.audit_numbers("INV-10000", "INV-10001",
+                                      "INV-90000")
+        self.assertEqual(codes(findings), ["invoice_number_gap"])
+        message = findings[0].message
+        self.assertIn("INV-10002", message)
+        self.assertNotIn("INV-10007", message)
+        self.assertLess(len(message), 500)
+
+
 class TestLinesAndTax(unittest.TestCase):
     def test_line_total_mismatch(self):
         _, findings, _ = audit_rows([base_row(
@@ -1109,7 +1168,7 @@ class TestCli(unittest.TestCase):
             [self.sample("sample.csv"), "--as-of", "2026-12-19"])
         self.assertEqual(code, 1)
         self.assertIn("Rows: 24  Invoices: 22", out)
-        self.assertIn("Errors: 13  Warnings: 12", out)
+        self.assertIn("Errors: 13  Warnings: 13", out)
         self.assertIn("Health score: 30/100", out)
 
     def test_check_flag_fails_on_errors(self):
@@ -1159,7 +1218,7 @@ class TestCli(unittest.TestCase):
         payload = json.loads(out)
         self.assertEqual(payload["tool"], "xero-invoice-doctor")
         self.assertEqual(payload["summary"]["invoices"], 22)
-        self.assertEqual(len(payload["findings"]), 25)
+        self.assertEqual(len(payload["findings"]), 26)
         first = payload["findings"][0]
         self.assertEqual(
             sorted(first.keys()),
@@ -1174,7 +1233,7 @@ class TestCli(unittest.TestCase):
         lines = out.strip().splitlines()
         self.assertEqual(
             lines[0], "severity,code,row,invoice,message,fix")
-        self.assertEqual(len(lines), 26)
+        self.assertEqual(len(lines), 27)
 
     def test_max_examples_caps_text(self):
         code, out, _ = run_main(
@@ -1256,7 +1315,8 @@ class TestSamples(unittest.TestCase):
         self.assertEqual(summary["rows"], 24)
         self.assertEqual(summary["invoices"], 22)
         self.assertEqual(summary["errors"], 13)
-        self.assertEqual(summary["warnings"], 12)
+        self.assertEqual(summary["warnings"], 13)
+        self.assertEqual(codes(findings).count("invoice_number_gap"), 1)
         self.assertEqual(summary["health_score"], 30)
         self.assertEqual(summary["total_invoiced"], "10005.00")
         self.assertEqual(summary["total_open_balance"],

@@ -141,7 +141,7 @@ measured as of 2026-12-19; first 40 lines):
 xero-invoice-doctor 1.0.0
 Rows: 24  Invoices: 22
 Health score: 30/100
-Errors: 13  Warnings: 12
+Errors: 13  Warnings: 13
 As of: 2026-12-19
 By status: authorised 18, paid 1, voided 1, draft 1, submitted 1
 
@@ -263,6 +263,12 @@ Errors:
 
 Warnings:
 
+* `invoice_number_gap`: after at least three distinct numbered
+  invoices with the same prefix, the report lists up to five
+  missing numbers between the lowest and highest suffixes.
+  For example, INV-1001, INV-1002 and INV-1004 flag INV-1003.
+  Prefixes are compared case-insensitively. A filtered export
+  can leave gaps, so check the export before assuming a deletion.
 * `overdue_invoice`: AUTHORISED AmountDue past its due
   date as of `--as-of`, with the aging bucket (1-30,
   31-60, 61-90, 90+) in the message. Draft and submitted
@@ -378,7 +384,7 @@ time, not a grade.
 python3 -m unittest discover -s tests
 ```
 
-152 tests, zero dependencies. Samples live in `samples/`
+160 tests, zero dependencies. Samples live in `samples/`
 and are covered by the test suite, so the numbers in this
 README cannot drift silently.
 
