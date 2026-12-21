@@ -1295,7 +1295,7 @@ def summarize(rows, findings, opts=None):
         if reference_eligible else Decimal(0)
 
     by_code = Counter(f.code for f in findings)
-    return {
+    summary = {
         "rows": len(rows),
         "invoices": len(invoices),
         "excluded_bill_rows": len(excluded),
@@ -1322,6 +1322,34 @@ def summarize(rows, findings, opts=None):
             reference_share.quantize(Decimal("0.1")), "f"),
         "findings_by_code": dict(by_code.most_common()),
     }
+    if opts.get("has_tracking_name_column"):
+        # Use the grouped invoices and the same open/overdue
+        # populations as the totals above, not individual lines.
+        def option(inv):
+            return inv["values"].get("tracking_name") or None
+
+        counts = Counter()
+        invoiced = defaultdict(Decimal)
+        balances = defaultdict(Decimal)
+        past_due = defaultdict(Decimal)
+        for inv in invoices:
+            if in_primary(inv) and inv.get("_status") in ("authorised", "paid"):
+                name = option(inv)
+                counts[name] += 1
+                if inv.get("_total") is not None:
+                    invoiced[name] += inv["_total"]
+        for inv in open_invoices:
+            balances[option(inv)] += inv["_due"]
+        for inv in overdue:
+            past_due[option(inv)] += inv["_due"]
+        summary["by_tracking"] = [
+            {"option": name, "invoices": counts[name],
+             "invoiced": money_str(invoiced[name]),
+             "open_balance": money_str(balances[name]),
+             "overdue": money_str(past_due[name])}
+            for name in sorted(counts, key=lambda n: (n is None, n))
+        ]
+    return summary
 
 
 def render_text(summary, findings, opts):
@@ -1385,6 +1413,14 @@ def render_text(summary, findings, opts):
                 "  %s invoices %d invoiced %s open %s"
                 % (month["month"], month["invoices"],
                    month["invoiced"], month["open_balance"]))
+    if summary.get("by_tracking"):
+        lines.append("")
+        lines.append("By tracking option (%s):" % cur)
+        for entry in summary["by_tracking"]:
+            lines.append(
+                "  %s invoices %d invoiced %s open %s overdue %s"
+                % (entry["option"] or "(untracked)", entry["invoices"],
+                   entry["invoiced"], entry["open_balance"], entry["overdue"]))
     if findings:
         lines.append("")
         lines.append("Top fixes:")
