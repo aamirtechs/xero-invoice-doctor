@@ -168,6 +168,9 @@ Per month (NZD):
   2026-11 invoices 1 invoiced 517.50 open 0.00
   2026-12 invoices 16 invoiced 5462.50 open 5405.00
 
+By tracking option (NZD):
+  Sales invoices 18 invoiced 10005.00 open 9430.00 overdue 4255.00
+
 Top fixes:
   overdue_invoice x2
   line_total_mismatch x2
@@ -320,6 +323,14 @@ share of open, the aging buckets (current, 1-30, 31-60,
 61-90, 90+, no due date), the top five contacts by open
 balance with their share, the missing reference share, and
 a per month breakdown of invoiced and open amounts.
+
+When a tracking column is present, the CLI also groups
+booked invoices by `TrackingOption1` (or `TrackingName1`
+if the option column is absent). Each invoice counts once,
+using the first nonblank value across its lines. Blank
+options appear as `(untracked)` in text and `null` in
+`summary.by_tracking` in JSON. The breakdown uses the same
+primary currency, open balance and overdue rules as the totals.
 
 ## Health score
 

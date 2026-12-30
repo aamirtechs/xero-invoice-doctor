@@ -121,6 +121,7 @@ class TestLoadingAndParsing(unittest.TestCase):
         summary = doc.summarize(loaded, findings, opts)
         self.assertEqual(summary["health_score"], 100)
         self.assertEqual(summary["invoices"], 0)
+        self.assertEqual(summary["by_tracking"], [])
 
     def test_camel_case_headers_match(self):
         # The bundled header is already Xero API CamelCase.
@@ -659,6 +660,8 @@ class TestIdentityAndGrouping(unittest.TestCase):
         summary = doc.summarize(loaded, findings, opts)
         self.assertEqual(summary["invoices"], 1)
         self.assertEqual(summary["rows"], 2)
+        self.assertEqual(summary["by_tracking"][0]["invoices"], 1)
+        self.assertEqual(summary["by_tracking"][0]["invoiced"], "172.50")
 
     def test_line_rows_blank_total_on_second_line(self):
         rows = [base_row(Total="172.50", AmountDue="172.50"),
@@ -848,6 +851,9 @@ class TestCurrencyConcentrationReference(unittest.TestCase):
         self.assertEqual(summary["primary_currency"], "NZD")
         self.assertEqual(summary["total_open_balance"],
                          "115.00")
+        self.assertEqual(summary["by_tracking"], [
+            {"option": "Sales", "invoices": 1, "invoiced": "115.00",
+             "open_balance": "115.00", "overdue": "0.00"}])
 
     def test_currency_flag_makes_mismatch_an_error(self):
         _, findings, _ = audit_rows(
@@ -984,7 +990,8 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(summary["health_score"], 40)
 
     def test_open_balance_counts_authorised_only(self):
-        rows = [base_row(),
+        rows = [base_row(TrackingName1="Region", TrackingOption1="East",
+                         DueDate="2026-12-10"),
                 base_row(InvoiceNumber="INV-2",
                          ContactName="Beta Ltd",
                          Status="DRAFT",
@@ -995,10 +1002,18 @@ class TestSummary(unittest.TestCase):
                          InvoiceDate="2026-12-15"),
                 base_row(InvoiceNumber="INV-4",
                          ContactName="Delta Ltd",
+                         TrackingName1="Region", TrackingOption1="West",
                          Status="PAID", AmountDue="0.00",
                          AmountPaid="115.00")]
-        loaded, findings, opts = audit_rows(rows)
+        loaded, findings, opts = audit_rows(rows, HEADER + ["TrackingOption1"])
         summary = doc.summarize(loaded, findings, opts)
+        self.assertEqual(summary["by_tracking"], [
+            {"option": "East", "invoices": 1, "invoiced": "115.00",
+             "open_balance": "115.00", "overdue": "115.00"},
+            {"option": "West", "invoices": 1, "invoiced": "115.00",
+             "open_balance": "0.00", "overdue": "0.00"}])
+        self.assertIn("East invoices 1 invoiced 115.00 open 115.00 overdue 115.00",
+                      doc.render_text(summary, findings, opts))
         self.assertEqual(summary["total_open_balance"],
                          "115.00")
         self.assertEqual(summary["total_invoiced"], "230.00")
@@ -1063,8 +1078,8 @@ class TestSummary(unittest.TestCase):
         self.assertEqual(
             summary["reference_missing_share_percent"], "50.0")
 
-    def test_per_month_breakdown(self):
-        rows = [base_row(),
+    def test_monthly_and_optional_tracking_breakdowns(self):
+        rows = [base_row(TrackingName1=""),
                 base_row(InvoiceNumber="INV-2",
                          ContactName="Beta Ltd",
                          Status="PAID", AmountDue="0.00",
@@ -1080,6 +1095,14 @@ class TestSummary(unittest.TestCase):
                          "0.00")
         self.assertEqual(months["2026-12"]["open_balance"],
                          "115.00")
+        self.assertIn({"option": None, "invoices": 1, "invoiced": "115.00",
+                       "open_balance": "115.00", "overdue": "0.00"},
+                      summary["by_tracking"])
+        header = [h for h in HEADER if h != "TrackingName1"]
+        loaded, findings, opts = audit_rows(rows, header)
+        without = doc.summarize(loaded, findings, opts)
+        self.assertNotIn("by_tracking", without)
+        self.assertNotIn("By tracking", doc.render_text(without, findings, opts))
 
 
 class TestCli(unittest.TestCase):
